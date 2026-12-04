@@ -1,0 +1,18 @@
+{
+  "SchemaVersion": 2,
+  "Metadata": {"OS": {"Family": "alpine", "Name": "3.24.0"}},
+  "Results": [{
+    "Target": "alpine (alpine 3.24.0)",
+    "Class": "os-pkgs",
+    "Type": "alpine",
+    "Vulnerabilities": [{
+      "VulnerabilityID": "CVE-2026-2000",
+      "PkgName": "musl",
+      "InstalledVersion": "1.2.5-r0",
+      "FixedVersion": "1.2.5-r1",
+      "Severity": "MEDIUM",
+      "Title": "musl",
+      "PrimaryURL": "https://example.com/musl"
+    }]
+  }]
+}

@@ -1,0 +1,19 @@
+{{define "vuln"}}
+{{template "subnav" .}}
+<section class="lead">
+  <h1 class="mono" translate="no">{{.Name}}</h1>
+  <p class="sev"><span class="dot {{.Dot}}"></span>{{.Word}}</p>
+  <p class="desc">{{.Description}}</p>
+  {{if .Advisory}}<p><a class="advisory-url" href="{{.Advisory}}" rel="noopener noreferrer">{{.Advisory}}</a></p>{{else if .RawURL}}<p class="advisory-url">{{.RawURL}}</p>{{end}}
+  <p class="note">Published {{.Published}}</p>
+</section>
+<section class="tool-group">
+<div class="table-wrap"><table class="findings">
+  <caption class="sr">Images with {{.Name}}</caption>
+  <thead><tr><th scope="col">Image</th><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Fixed</th><th scope="col">In use</th></tr></thead>
+  <tbody>
+  {{range .Hits}}<tr><td><a href="/image/{{.Hex}}" translate="no">{{.Image}}</a></td><td translate="no">{{.Pkg}}</td><td class="mono">{{.Installed}}</td><td class="mono">{{.Fixed}}</td><td>{{if eq .InUse "yes"}}<span class="pill pill-live">In use</span>{{else}}<span class="pill">Unused</span>{{end}}</td></tr>{{else}}<tr><td colspan="5">No images.</td></tr>{{end}}
+  </tbody>
+</table></div>
+</section>
+{{end}}

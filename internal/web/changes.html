@@ -1,0 +1,27 @@
+{{define "changes"}}
+{{template "subnav" .}}
+<section class="lead">
+  <h1>Changes</h1>
+  <nav class="segmented" aria-label="Range">
+    <a href="/changes?days=1"{{if eq .Days 1}} aria-current="page"{{end}}>1 day</a>
+    <a href="/changes?days=7"{{if eq .Days 7}} aria-current="page"{{end}}>7 days</a>
+    <a href="/changes?days=30"{{if eq .Days 30}} aria-current="page"{{end}}>30 days</a>
+    <a href="/changes?days=90"{{if eq .Days 90}} aria-current="page"{{end}}>90 days</a>
+  </nav>
+</section>
+{{range .ChangeGroups}}
+<section class="tool-group">
+  <h2 translate="no">{{.Image}}</h2>
+  <p class="note">{{.When}} · {{.Summary}}</p>
+  <div class="table-wrap"><table class="findings">
+    <caption class="sr">Changes for {{.Image}}</caption>
+    <thead><tr><th scope="col">Change</th><th scope="col">Vulnerability</th><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Fixed</th></tr></thead>
+    <tbody>
+    {{range .Rows}}<tr><td>{{if eq .Kind "New"}}<span class="pill pill-new">New</span>{{else}}<span class="pill pill-fixed">Fixed</span>{{end}}</td><td class="mono" translate="no"><a href="/vuln/{{.Vuln}}">{{.Vuln}}</a></td><td translate="no">{{.Pkg}}</td><td class="mono">{{.Installed}}</td><td class="mono">{{.Fixed}}</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+{{else}}
+<p class="note">No changes in this range.</p>
+{{end}}
+{{end}}

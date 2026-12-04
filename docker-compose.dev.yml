@@ -1,0 +1,72 @@
+# Isolated dev stack for previewing local tvd:dev builds without touching
+# production trivy-dashboard on port 9093.
+services:
+  trivy-dashboard-dev:
+    image: ${TVD_DEV_IMAGE:-tvd:dev}
+    container_name: trivy-dashboard-dev
+    restart: "no"
+    user: "${TVD_UID:-1000}:${TVD_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 20s
+    ports:
+      - "${TVD_DEV_PORT:-19094}:9093"
+    tmpfs:
+      - /run:uid=${TVD_UID:-1000},gid=${TVD_GID:-1000},mode=0700
+      - /tmp
+    environment:
+      TZ: ${TZ:-UTC}
+      TVD_HOST_LABEL: "${TVD_HOST_LABEL:-dev preview}"
+      TVD_SCAN_AT: "${TVD_SCAN_AT:-05:15}"
+      TVD_DOCKER_HOST: tcp://trivy-dashboard-dev-proxy:2375
+    volumes:
+      - ./data:/data:Z
+      - ./cache:/cache:Z
+      - ./updater:/updater:ro,z
+    networks: [tvd-dev-lan, tvd-dev-docker]
+    depends_on:
+      trivy-dashboard-dev-proxy:
+        condition: service_healthy
+    mem_limit: 1536m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD", "/usr/bin/tvd", "healthcheck"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 600s
+      start_interval: 5s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  trivy-dashboard-dev-proxy:
+    image: ${TVD_DEV_IMAGE:-tvd:dev}
+    container_name: trivy-dashboard-dev-proxy
+    command: ["proxy"]
+    restart: "no"
+    user: "65532:65532"
+    group_add: ["${DOCKER_GID:-999}"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - label:disable
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [tvd-dev-docker]
+    healthcheck:
+      test: ["CMD", "/usr/bin/tvd", "proxy-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  tvd-dev-lan: {}
+  tvd-dev-docker:
+    internal: true

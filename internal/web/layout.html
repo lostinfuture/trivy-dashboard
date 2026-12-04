@@ -1,0 +1,28 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101410">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/page.css">
+{{if .Gate}}<meta http-equiv="refresh" content="5">{{end}}
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<main id="main" class="shell" tabindex="-1">
+{{if eq .Body "gate"}}{{template "gate" .}}{{end}}
+{{if eq .Body "overview"}}{{template "overview" .}}{{end}}
+{{if eq .Body "image"}}{{template "image" .}}{{end}}
+{{if eq .Body "vuln"}}{{template "vuln" .}}{{end}}
+{{if eq .Body "changes"}}{{template "changes" .}}{{end}}
+</main>
+<script src="/script.js"></script>
+</body>
+</html>
+{{end}}
+{{define "subnav"}}
+<nav class="subnav" aria-label="Breadcrumb">
+  <a href="/"><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M10 3.5 5.5 8 10 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Images on {{.HostLabel}}</a>
+</nav>
+{{end}}

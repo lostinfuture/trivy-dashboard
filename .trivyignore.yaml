@@ -1,0 +1,8 @@
+# The publish scan ignores one finding in the pinned Trivy binary.
+# Drop this file when TRIVY_VERSION is a release built with Go 1.27.4 or newer.
+vulnerabilities:
+  - id: CVE-2026-97054
+    paths:
+      - usr/bin/trivy
+    statement: trivy 0.76.2 is built with Go 1.27.3. The stdlib fix is Go 1.27.4, and no newer immutable Trivy release is published yet.
+    expired_at: 2026-12-31

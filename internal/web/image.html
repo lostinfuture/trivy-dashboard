@@ -1,0 +1,48 @@
+{{define "image"}}
+{{template "subnav" .}}
+<div class="detail">
+  <section class="lead">
+    <h1 translate="no">{{.Name}}</h1>
+    <p class="exit {{.LeadClass}}">{{.Figure}}</p>
+    <p class="lead-copy">{{.Sentence}}</p>
+    {{if .JavaNote}}<p class="note">Java packages were not scanned. {{.JavaNote}}</p>{{end}}
+    {{if .ErrorTail}}<div class="cli-box"><pre>{{.ErrorTail}}</pre></div>{{end}}
+    {{if .DeltaItems}}<details class="since"><summary>{{.Since}}</summary><ul>{{range .DeltaItems}}<li>{{.}}</li>{{end}}</ul></details>{{else}}<p class="note since">{{.Since}}</p>{{end}}
+  </section>
+  <section class="panel">
+    <div class="actions">
+      <form method="post" action="/scan/{{.Hex}}"><input type="hidden" name="token" value="{{.Token}}"><button class="btn btn-primary" type="submit"{{if .ScanBusy}} disabled{{end}}>Scan this image</button></form>
+      <a class="btn" href="/image/{{.Hex}}/report.json" download>JSON</a>
+      {{if .HasSBOM}}<a class="btn" href="/image/{{.Hex}}/sbom.cdx.json" download>SBOM</a>{{end}}
+    </div>
+    <p class="progress-line" role="status" aria-live="polite"><span id="progress-text" data-busy="{{if or .ScanBusy .CycleBusy .WorkBusy}}1{{else}}0{{end}}">{{.ProgressLine}}</span> <a id="reload" href=""{{if not (or .ScanBusy .CycleBusy .WorkBusy)}} hidden{{end}}>Reload</a></p>
+    <dl class="status meta">{{range .Meta}}<div><dt>{{.Label}}</dt><dd>{{if .NoTrans}}<span translate="no">{{.Value}}</span>{{else}}{{.Value}}{{end}}</dd></div>{{end}}</dl>
+  </section>
+</div>
+<div class="filters">
+  <nav class="segmented" aria-label="Severity">{{range .SevLinks}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}{{if .Count}} <span class="tab-count">{{.Count}}</span>{{end}}</a>{{end}}</nav>
+  <nav class="segmented" aria-label="Fixability">{{range .FixLinks}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>
+  <div class="search"><input id="finding-filter" name="q" data-filter="findings" type="search" placeholder="Filter by CVE, package, or title…" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="none" aria-label="Filter findings"></div>
+</div>
+<p id="shown" class="shown" role="status" aria-live="polite"></p>
+{{range .Groups}}
+<section class="fgroup{{if .Big}} big{{end}}" id="{{.ID}}">
+  <div class="country-head"><h3>{{.Name}}</h3><span class="count-badge">{{.Count}}</span></div>
+  <div class="table-wrap"><table class="findings">
+    <caption class="sr">{{.Name}}</caption>
+    <thead><tr><th scope="col">Severity</th><th scope="col">Vulnerability</th><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Fixed</th></tr></thead>
+    <tbody>
+    {{range .Rows}}<tr data-finding-row data-filter-text="{{.Filter}}">
+      <td><span class="sev"><span class="dot {{.Dot}}"></span>{{.Word}}</span></td>
+      <td><a class="mono" href="/vuln/{{.Vuln}}" translate="no">{{.Vuln}}</a>{{if .URL}}<a class="advisory" href="{{.URL}}" rel="noopener noreferrer">advisory</a>{{else if .RawURL}} <span class="advisory-url">{{.RawURL}}</span>{{end}}<div class="finding-title">{{.Title}}</div></td>
+      <td translate="no">{{.Pkg}}</td>
+      <td class="mono">{{.Installed}}</td>
+      <td class="mono">{{.Fixed}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+{{else}}
+<p class="note">No findings match this filter.</p>
+{{end}}
+{{end}}

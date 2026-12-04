@@ -1,0 +1,20 @@
+# Local private design and research notes
+private/
+
+# Environment and secret files
+.env
+.env.*
+!.env.example
+
+# Local runtime state and compose overrides
+data/
+cache/
+updater/
+docker-compose.override.yml
+
+# Build and test artifacts
+/tvd
+*.test
+*.out
+coverage.txt
+.DS_Store

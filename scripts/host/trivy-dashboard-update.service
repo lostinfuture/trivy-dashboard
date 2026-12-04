@@ -1,0 +1,7 @@
+[Unit]
+Description=Update trivy-dashboard and roll back if it does not become healthy
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/trivy-dashboard
+ExecStart=%h/trivy-dashboard/update.sh

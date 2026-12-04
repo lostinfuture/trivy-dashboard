@@ -1,0 +1,103 @@
+{{define "overview"}}
+{{range .Banners}}<p class="banner" role="status">{{.}}</p>{{end}}
+<div class="workspace">
+  <section class="lead">
+    <p class="product" translate="no">Trivy</p>
+    <h1>Images on {{.HostLabel}}</h1>
+    <p class="exit {{.LeadClass}}">{{.Figure}}</p>
+    <p class="lead-copy">{{.Sentence}}</p>
+    {{if .HasScan}}
+    <dl class="totals">
+      <div><dt>Critical</dt><dd class="{{if eq .Counts.Critical 0}}num-zero{{else}}sev-critical{{end}}">{{.Counts.Critical}}</dd></div>
+      <div><dt>High</dt><dd class="{{if eq .Counts.High 0}}num-zero{{else}}sev-high{{end}}">{{.Counts.High}}</dd></div>
+      <div><dt>Medium</dt><dd class="{{if eq .Counts.Medium 0}}num-zero{{else}}sev-medium{{end}}">{{.Counts.Medium}}</dd></div>
+      <div><dt>Low</dt><dd class="{{if eq .Counts.Low 0}}num-zero{{else}}sev-low{{end}}">{{.Counts.Low}}</dd></div>
+    </dl>
+    <p class="note">Fixable: {{.FixLine}}</p>
+    {{end}}
+    <dl class="status">
+      <div><dt>Last scan</dt><dd>{{.LastScan}}</dd></div>
+      <div><dt>Next scan</dt><dd>{{.NextScan}}</dd></div>
+      <div><dt>Database</dt><dd title="{{.DBTitle}}">{{.DBLine}}</dd></div>
+      <div><dt>Trivy</dt><dd translate="no">{{.Trivy}}</dd></div>
+      {{if .ImageUpdated}}<div><dt>Image updated</dt><dd class="{{.ImageClass}}">{{.ImageUpdated}}</dd></div>{{end}}
+    </dl>
+    <div class="actions">
+      <form method="post" action="/scan">
+        <input type="hidden" name="token" value="{{.Token}}">
+        <button class="btn btn-primary" type="submit"{{if .CycleBusy}} disabled{{end}}>Scan all images</button>
+      </form>
+      <form method="post" action="/db/refresh">
+        <input type="hidden" name="token" value="{{.Token}}">
+        <button class="btn" type="submit"{{if .RefreshBusy}} disabled{{end}}>Update database</button>
+      </form>
+    </div>
+    <p class="progress-line" role="status" aria-live="polite"><span id="progress-text" data-busy="{{if or .CycleBusy .RefreshBusy .WorkBusy}}1{{else}}0{{end}}">{{.ProgressLine}}</span> <a id="reload" href=""{{if not (or .CycleBusy .RefreshBusy .WorkBusy)}} hidden{{end}}>Reload</a></p>
+    <p class="note"><a href="/changes">Since yesterday: {{.SinceNew}} new, {{.SinceFixed}} fixed</a></p>
+  </section>
+  <section class="locations images">
+    <div class="locations-head">
+      <h2>Images</h2>
+      <nav class="tabs" aria-label="Image lists">
+        <a class="tab{{if not .AllTab}} is-current{{end}}" href="/"{{if not .AllTab}} aria-current="page"{{end}}>In use <span class="tab-count">{{.InUseCount}}</span></a>
+        <a class="tab{{if .AllTab}} is-current{{end}}" href="/?tab=all"{{if .AllTab}} aria-current="page"{{end}}>All <span class="tab-count">{{.AllCount}}</span></a>
+      </nav>
+    </div>
+    <div class="search">
+      <input id="filter" name="q" data-filter="images" type="search" placeholder="Filter by image or container…" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="none" aria-label="Filter images">
+    </div>
+    <p id="shown" class="shown" role="status" aria-live="polite"></p>
+    <table>
+      <caption class="sr">Images</caption>
+      <thead><tr>
+        <th scope="col">Image</th><th scope="col">Used by</th><th scope="col" class="num">Critical</th><th scope="col" class="num">High</th><th scope="col" class="num">Medium</th><th scope="col" class="num">Low</th><th scope="col" class="num">Fixable</th>
+      </tr></thead>
+      <tbody>
+      {{range .Rows}}
+      <tr data-image-row data-filter-text="{{.Filter}}">
+        <td class="image"><a class="image-ref" href="/image/{{.Hex}}" translate="no">{{.Name}}</a><span class="sub">{{.Sub}}</span><span class="mcounts">{{.Mobile}}</span></td>
+        <td class="used" translate="no">{{.Used}}</td>
+        <td class="num {{.CritClass}}">{{.Crit}}</td>
+        <td class="num {{.HighClass}}">{{.High}}</td>
+        <td class="num {{.MedClass}}">{{.Med}}</td>
+        <td class="num {{.LowClass}}">{{.Low}}</td>
+        <td class="num">{{.Fix}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="7">No images.</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </section>
+</div>
+<section class="tool-group cross">
+  <h2 class="group-heading">Findings on more than one image</h2>
+  <div class="table-wrap"><table class="findings">
+    <caption class="sr">Findings on more than one image</caption>
+    <thead><tr>
+      <th scope="col">Vulnerability</th><th scope="col">Severity</th><th scope="col">Package</th><th scope="col">Installed</th><th scope="col">Fixed in</th><th scope="col" class="num">Images</th>
+    </tr></thead>
+    <tbody>
+    {{range .Cross}}
+    <tr>
+      <td><a href="/vuln/{{.ID}}" class="mono" translate="no">{{.ID}}</a></td>
+      <td><span class="sev"><span class="dot {{.Dot}}"></span>{{.Severity}}</span></td>
+      <td translate="no">{{.Pkg}}</td>
+      <td class="mono">{{.Installed}}</td>
+      <td class="mono">{{.Fixed}}</td>
+      <td class="num">{{.Images}}</td>
+    </tr>
+    {{else}}
+    <tr><td colspan="6">No finding is on more than one image.</td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</section>
+{{end}}
+{{define "gate"}}
+<section class="gate">
+  <p class="product" translate="no">Trivy</p>
+  <h1>Downloading the vulnerability database</h1>
+  <p>This takes a minute on the first start. The page reloads on its own.</p>
+</section>
+{{end}}

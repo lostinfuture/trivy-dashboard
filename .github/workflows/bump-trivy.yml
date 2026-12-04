@@ -1,0 +1,119 @@
+name: Bump Trivy
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the chosen version and do not push
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+  packages: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.push.outputs.sha }}
+      bumped: ${{ steps.push.outputs.bumped }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Choose and verify a release
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          gh api repos/aquasecurity/trivy/releases?per_page=50 > /tmp/releases.json
+          current=$(awk -F= '/^ARG TRIVY_VERSION=/{print $2; exit}' Dockerfile)
+          go run ./cmd/pick-trivy "$current" < /tmp/releases.json > /tmp/pick.env
+          action=$(awk -F= '/^action=/{print $2}' /tmp/pick.env)
+          version=$(awk -F= '/^version=/{print $2}' /tmp/pick.env)
+          major=$(awk -F= '/^major=/{print $2}' /tmp/pick.env)
+          printf 'action=%s version=%s major=%s\n' "$action" "$version" "$major"
+          open_major() {
+            title="Trivy v${major} is a new major version"
+            gh issue list --search "$title" --state open --json title --jq '.[].title' | grep -q . \
+              || gh issue create --title "$title" --body "The bump job will not commit a new major."
+          }
+          case "$action" in
+            stop) echo "No newer eligible Trivy"; exit 0 ;;
+            issue)
+              if [ "${DRY:-false}" != "true" ]; then
+                open_major
+              fi
+              exit 0
+              ;;
+            bump|bump-issue) ;;
+            *) echo "bad pick action ${action}"; exit 1 ;;
+          esac
+          if [ "$action" = "bump-issue" ] && [ "${DRY:-false}" != "true" ]; then
+            open_major
+          fi
+          ver=$version
+          curl -fsSL -o /tmp/checksums.txt "https://github.com/aquasecurity/trivy/releases/download/v${ver}/trivy_${ver}_checksums.txt"
+          curl -fsSL -o /tmp/checksums.txt.sigstore.json "https://github.com/aquasecurity/trivy/releases/download/v${ver}/trivy_${ver}_checksums.txt.sigstore.json"
+          if ! cosign verify-blob --bundle /tmp/checksums.txt.sigstore.json \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              --certificate-identity "https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v${ver}" \
+              /tmp/checksums.txt; then
+            title="Trivy v${ver} failed signature check"
+            gh issue list --search "$title" --state open --json title --jq '.[].title' | grep -q . || gh issue create --title "$title" --body "cosign verify-blob failed."
+            exit 1
+          fi
+          file_amd="trivy_${ver}_Linux-64bit.tar.gz"
+          file_arm="trivy_${ver}_Linux-ARM64.tar.gz"
+          amd=$(awk -v f="$file_amd" '$2==f {print $1}' /tmp/checksums.txt)
+          arm=$(awk -v f="$file_arm" '$2==f {print $1}' /tmp/checksums.txt)
+          printf '%s\n' "$amd" | grep -Eq '^[0-9a-f]{64}$'
+          printf '%s\n' "$arm" | grep -Eq '^[0-9a-f]{64}$'
+          if [ "${DRY:-false}" != "true" ]; then
+            sed -i -E "s/^ARG TRIVY_VERSION=.*/ARG TRIVY_VERSION=${ver}/" Dockerfile
+            sed -i -E "s/^ARG TRIVY_SHA_AMD64=.*/ARG TRIVY_SHA_AMD64=${amd}/" Dockerfile
+            sed -i -E "s/^ARG TRIVY_SHA_ARM64=.*/ARG TRIVY_SHA_ARM64=${arm}/" Dockerfile
+          fi
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+
+      - name: Commit
+        id: push
+        if: steps.pick.outputs.version != '' && inputs.dry_run != true
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --numstat
+          line=$(git diff --numstat)
+          test "$(printf '%s\n' "$line" | wc -l | tr -d '[:space:]')" = "1"
+          set -- $line
+          test "$1" = "3"
+          test "$2" = "3"
+          test "$3" = "Dockerfile"
+          git add Dockerfile
+          git commit -m "Bump Trivy to v${{ steps.pick.outputs.version }}"
+          git push origin HEAD:main
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "bumped=true" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: bump
+    if: needs.bump.outputs.bumped == 'true'
+    uses: ./.github/workflows/build-docker.yml
+    with:
+      ref: ${{ needs.bump.outputs.sha }}
+    secrets: inherit

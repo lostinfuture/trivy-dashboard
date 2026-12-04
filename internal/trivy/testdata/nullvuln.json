@@ -1,0 +1,5 @@
+{
+  "SchemaVersion": 2,
+  "Metadata": {"OS": {"Family": "debian", "Name": "12.8"}},
+  "Results": [{"Target": "ignored (debian 12.8)", "Class": "os-pkgs", "Type": "debian", "Vulnerabilities": null}]
+}

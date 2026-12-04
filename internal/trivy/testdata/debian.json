@@ -1,0 +1,29 @@
+{
+  "SchemaVersion": 2,
+  "Metadata": {"OS": {"Family": "debian", "Name": "12.8"}},
+  "Results": [{
+    "Target": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (debian 12.8)",
+    "Class": "os-pkgs",
+    "Type": "debian",
+    "Vulnerabilities": [
+      {
+        "VulnerabilityID": "CVE-2026-1000",
+        "PkgName": "openssl",
+        "InstalledVersion": "3.0.15-1~deb12u1",
+        "FixedVersion": "3.0.15-1~deb12u2",
+        "Severity": "CRITICAL",
+        "Title": "Buffer overflow in X.509 name constraint check",
+        "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-1000"
+      },
+      {
+        "VulnerabilityID": "CVE-2026-1001",
+        "PkgName": "libc6",
+        "InstalledVersion": "2.36-9",
+        "FixedVersion": "",
+        "Severity": "HIGH",
+        "Title": "Unfixed libc issue",
+        "PrimaryURL": "http://example.invalid/cve"
+      }
+    ]
+  }]
+}

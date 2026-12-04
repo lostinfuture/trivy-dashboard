@@ -1,0 +1,75 @@
+# Do not forward port 9093 on your router. The dashboard has no login password.
+services:
+  trivy-dashboard:
+    image: ${TVD_IMAGE:-ghcr.io/lostinfuture/trivy-dashboard:edge}
+    container_name: trivy-dashboard
+    restart: unless-stopped
+    user: "${TVD_UID:-1000}:${TVD_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 20s
+    ports:
+      - "9093:9093"
+    tmpfs:
+      # A bare /run tmpfs is 0755 root:root in alpine:3.24 and uid 1000 cannot create /run/tvd.
+      - /run:uid=${TVD_UID:-1000},gid=${TVD_GID:-1000},mode=0700
+      - /tmp
+    environment:
+      TZ: ${TZ:-UTC}
+      TVD_HOST_LABEL: "${TVD_HOST_LABEL:-this host}"
+      TVD_SCAN_AT: "${TVD_SCAN_AT:-05:15}"
+    volumes:
+      # :Z sets the SELinux label on Fedora/RHEL and is safe on non-SELinux hosts.
+      - ./data:/data:Z
+      - ./cache:/cache:Z
+      # Display-only file written by the host update timer. Its control state is not mounted.
+      - ./updater:/updater:ro,z
+    networks: [tvd-lan, tvd-docker]
+    depends_on:
+      trivy-dashboard-proxy:
+        condition: service_healthy
+    mem_limit: 1536m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD", "/usr/bin/tvd", "healthcheck"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 600s
+      start_interval: 5s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  trivy-dashboard-proxy:
+    image: ${TVD_IMAGE:-ghcr.io/lostinfuture/trivy-dashboard:edge}
+    container_name: trivy-dashboard-proxy
+    command: ["proxy"]
+    restart: unless-stopped
+    user: "65532:65532"
+    # Set DOCKER_GID to the host GID of /var/run/docker.sock (stat -c %g /var/run/docker.sock).
+    group_add: ["${DOCKER_GID:-999}"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - label:disable
+    volumes:
+      # :ro does not make the API read-only. The allow-list in tvd proxy does.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [tvd-docker]
+    healthcheck:
+      test: ["CMD", "/usr/bin/tvd", "proxy-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  tvd-lan: {}
+  tvd-docker:
+    internal: true

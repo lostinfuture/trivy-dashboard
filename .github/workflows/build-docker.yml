@@ -1,0 +1,268 @@
+name: Build and Publish Docker Image
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build
+        required: false
+        type: string
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "Dockerfile"
+      - "cmd/**"
+      - "internal/**"
+      - "go.mod"
+      - "scripts/**"
+      - ".github/workflows/build-docker.yml"
+      - ".trivyignore.yaml"
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  schedule:
+    # Monday 04:00 UTC. Publishes edge. Does not move latest.
+    - cron: "0 4 * * 1"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  PLATFORMS: linux/amd64,linux/arm64
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      channel: ${{ steps.version.outputs.channel }}
+      major_minor: ${{ steps.version.outputs.major_minor }}
+      major: ${{ steps.version.outputs.major }}
+    steps:
+      - name: Resolve image version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "${REF_TYPE}" = "tag" ] && [ "${EVENT}" != "schedule" ]; then
+            VERSION="${REF_NAME#v}"
+            CHANNEL=release
+            MAJOR_MINOR="${VERSION%.*}"
+            MAJOR="${VERSION%%.*}"
+          else
+            VERSION=edge
+            CHANNEL=edge
+            MAJOR_MINOR=""
+            MAJOR=""
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
+          echo "major_minor=${MAJOR_MINOR}" >> "$GITHUB_OUTPUT"
+          echo "major=${MAJOR}" >> "$GITHUB_OUTPUT"
+
+  scan:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: true
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: ${{ env.PLATFORMS }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: true
+
+      - name: Build one platform
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          scope="${PLATFORM//\//-}"
+          docker buildx build \
+            --build-arg SUPERVISOR_VERSION="${VERSION}" \
+            --platform "${PLATFORM}" \
+            --provenance=false \
+            --sbom=false \
+            --cache-from type=gha,scope="${scope}" \
+            --cache-to type=gha,scope="${scope}",mode=max \
+            -o "type=docker,dest=/tmp/${scope}.tar" \
+            .
+
+      - name: Self-test
+        if: matrix.platform == 'linux/amd64'
+        run: |
+          set -euo pipefail
+          load=$(docker load -i /tmp/linux-amd64.tar)
+          printf '%s\n' "$load"
+          ref=$(printf '%s\n' "$load" | sed -n 's/^Loaded image: //p' | head -1)
+          if [ -z "$ref" ]; then
+            ref=$(printf '%s\n' "$load" | sed -n 's/^Loaded image ID: //p' | head -1)
+          fi
+          id=$(docker image inspect -f '{{.Id}}' "$ref")
+          id=${id#sha256:}
+          docker run --rm --user 0:0 --read-only --tmpfs /tmp \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            "$ref" self-test --docker-host unix:///var/run/docker.sock "$id"
+
+      - name: Scan for Critical and High vulnerabilities
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          scope="${PLATFORM//\//-}"
+          trivy image \
+            --input "/tmp/${scope}.tar" \
+            --ignorefile .trivyignore.yaml \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --scanners vuln
+
+  publish:
+    needs: [version, scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: ${{ env.PLATFORMS }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          platforms: ${{ env.PLATFORMS }}
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check Docker Hub credentials
+        id: dockerhub
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          OWNER_LOWER="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          if [ -n "${DOCKER_PASSWORD}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "username=${DOCKER_USERNAME:-${OWNER_LOWER}}" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "username=${OWNER_LOWER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.dockerhub.outputs.enabled == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ steps.dockerhub.outputs.username }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Prepare image tags
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          CHANNEL: ${{ needs.version.outputs.channel }}
+          MAJOR_MINOR: ${{ needs.version.outputs.major_minor }}
+          MAJOR: ${{ needs.version.outputs.major }}
+          DOCKERHUB: ${{ steps.dockerhub.outputs.enabled }}
+          DOCKER_USER: ${{ steps.dockerhub.outputs.username }}
+        run: |
+          set -euo pipefail
+          REPO_LOWER="$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          GHCR_IMAGE="ghcr.io/${REPO_LOWER}"
+          DH_IMAGE="${DOCKER_USER}/trivy-dashboard"
+          SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+          if [ "${CHANNEL}" = "release" ]; then
+            TAGS=(
+              "${GHCR_IMAGE}:${VERSION}"
+              "${GHCR_IMAGE}:v${VERSION}"
+              "${GHCR_IMAGE}:${MAJOR_MINOR}"
+              "${GHCR_IMAGE}:${MAJOR}"
+              "${GHCR_IMAGE}:latest"
+            )
+            if [ "${DOCKERHUB}" = "true" ]; then
+              TAGS+=(
+                "${DH_IMAGE}:${VERSION}"
+                "${DH_IMAGE}:v${VERSION}"
+                "${DH_IMAGE}:${MAJOR_MINOR}"
+                "${DH_IMAGE}:${MAJOR}"
+                "${DH_IMAGE}:latest"
+              )
+            fi
+          else
+            TAGS=(
+              "${GHCR_IMAGE}:edge"
+              "${GHCR_IMAGE}:sha-${SHORT_SHA}"
+            )
+            if [ "${DOCKERHUB}" = "true" ]; then
+              TAGS+=(
+                "${DH_IMAGE}:edge"
+                "${DH_IMAGE}:sha-${SHORT_SHA}"
+              )
+            fi
+          fi
+          printf -v TAG_ARGS ' --tag %s' "${TAGS[@]}"
+          echo "TAG_ARGS=${TAG_ARGS}" >> "$GITHUB_ENV"
+          echo "GHCR_IMAGE=${GHCR_IMAGE}" >> "$GITHUB_ENV"
+
+      - name: Build and push multi-arch image
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          docker buildx build \
+            --build-arg SUPERVISOR_VERSION="${VERSION}" \
+            --platform "${PLATFORMS}" \
+            --provenance=false \
+            --sbom=false \
+            --cache-from type=gha,scope=linux-amd64 \
+            --cache-from type=gha,scope=linux-arm64 \
+            --cache-to type=gha,scope=publish,mode=max \
+            --push \
+            ${TAG_ARGS} \
+            .
+
+      - name: Check the published arm64 image
+        run: |
+          set -euo pipefail
+          ref="${GHCR_IMAGE}:${VERSION}"
+          docker run --rm --platform linux/arm64 "$ref" version
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
